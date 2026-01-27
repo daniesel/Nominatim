@@ -52,6 +52,7 @@ class ICUTokenizer(AbstractTokenizer):
     def __init__(self, dsn: str) -> None:
         self.dsn = dsn
         self.loader: Optional[ICURuleLoader] = None
+        self.enable_ngram_search = False
 
     def init_new_db(self, config: Configuration, init_db: bool = True) -> None:
         """ Set up a new tokenizer for the database.
@@ -61,6 +62,9 @@ class ICUTokenizer(AbstractTokenizer):
         """
         self.loader = ICURuleLoader(config)
 
+        # Load n-gram configuration
+        self._load_ngram_config(config)
+
         self._save_config()
 
         if init_db:
@@ -68,10 +72,17 @@ class ICUTokenizer(AbstractTokenizer):
             self._setup_db_tables(config)
             self._create_base_indices(config, 'word')
 
+            # Initialize n-gram tables if enabled
+            if self.enable_ngram_search:
+                self._setup_ngram_tables(config)
+
     def init_from_project(self, config: Configuration) -> None:
         """ Initialise the tokenizer from the project directory.
         """
         self.loader = ICURuleLoader(config)
+
+        # Load n-gram configuration
+        self._load_ngram_config(config)
 
         with connect(self.dsn) as conn:
             self.loader.load_config_from_db(conn)
@@ -209,7 +220,8 @@ class ICUTokenizer(AbstractTokenizer):
         """
         assert self.loader is not None
         return ICUNameAnalyzer(self.dsn, self.loader.make_sanitizer(),
-                               self.loader.make_token_analysis())
+                               self.loader.make_token_analysis(),
+                               self.enable_ngram_search)
 
     def most_frequent_words(self, conn: Connection, num: int) -> List[str]:
         """ Return a list of the `num` most frequent full words
@@ -303,6 +315,30 @@ class ICUTokenizer(AbstractTokenizer):
                                     RENAME TO idx_word_{name}""")
             conn.commit()
 
+    def _load_ngram_config(self, config: Configuration) -> None:
+        """ Load n-gram configuration from tokenizer config file.
+        """
+        try:
+            rules = config.load_sub_configuration('icu_tokenizer.yaml',
+                                                 config='TOKENIZER_CONFIG')
+            self.enable_ngram_search = rules.get('enable_ngram_search', False)
+            LOG.info("N-gram search is %s", "enabled" if self.enable_ngram_search else "disabled")
+        except Exception as e:
+            LOG.warning("Could not load n-gram configuration: %s", e)
+            self.enable_ngram_search = False
+
+    def _setup_ngram_tables(self, config: Configuration) -> None:
+        """ Set up n-gram tables and functions.
+        """
+        LOG.info("Setting up n-gram tables for substring search")
+        with connect(self.dsn) as conn:
+            sqlp = SQLPreprocessor(conn, config)
+            # Load n-gram functions
+            sqlp.run_sql_file(conn, 'ngram/ngram_functions.sql')
+            # Load n-gram tables
+            sqlp.run_sql_file(conn, 'ngram/ngram_tables.sql')
+            conn.commit()
+
 
 class ICUNameAnalyzer(AbstractAnalyzer):
     """ The ICU analyzer uses the ICU library for splitting names.
@@ -312,11 +348,13 @@ class ICUNameAnalyzer(AbstractAnalyzer):
     """
 
     def __init__(self, dsn: str, sanitizer: PlaceSanitizer,
-                 token_analysis: ICUTokenAnalysis) -> None:
+                 token_analysis: ICUTokenAnalysis,
+                 enable_ngram_search: bool = False) -> None:
         self.conn: Optional[Connection] = connect(dsn)
         self.conn.autocommit = True
         self.sanitizer = sanitizer
         self.token_analysis = token_analysis
+        self.enable_ngram_search = enable_ngram_search
 
         self._cache = _TokenCache()
 
@@ -540,6 +578,10 @@ class ICUNameAnalyzer(AbstractAnalyzer):
                 assert place.country_code is not None
                 self._add_country_full_names(place.country_code, names)
 
+            # Populate n-grams if enabled
+            if self.enable_ngram_search:
+                self._populate_place_ngrams(place, names)
+
         if address:
             self._process_place_address(token_info, address)
 
@@ -672,6 +714,36 @@ class ICUNameAnalyzer(AbstractAnalyzer):
             return item.name.strip().upper()
         else:
             return analyzer.get_canonical_id(item)
+
+    def _populate_place_ngrams(self, place: PlaceInfo, names: Sequence[PlaceName]) -> None:
+        """ Populate n-grams for the given place into the place_ngrams table.
+        """
+        assert self.conn is not None
+
+        # Get the place_id from PlaceInfo
+        place_id = getattr(place, 'place_id', None)
+        if place_id is None:
+            # Place hasn't been assigned an ID yet, skip n-gram generation
+            return
+
+        # Extract the primary name from the place
+        for name in names:
+            if name.kind in ('name', 'official_name', 'ref'):
+                place_name = name.name
+                if place_name and len(place_name.strip()) > 0:
+                    try:
+                        # Call the SQL function to populate n-grams
+                        with self.conn.cursor() as cur:
+                            cur.execute(
+                                "SELECT populate_place_ngrams(%s, %s)",
+                                (place_id, place_name)
+                            )
+                    except Exception as e:
+                        # Log but don't fail the indexing process
+                        LOG.debug("Failed to populate n-grams for place %s: %s",
+                                 place_id, e)
+                # Only process the first valid name
+                break
 
 
 class _TokenInfo:

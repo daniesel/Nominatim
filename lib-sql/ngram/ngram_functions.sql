@@ -113,6 +113,8 @@ DECLARE
   normalized_name TEXT;
   ngram_count INTEGER := 0;
   ngram TEXT;
+  ngram_pos INTEGER;
+  i INTEGER;
 BEGIN
   -- Normalize the place name
   normalized_name := lower(regexp_replace(p_place_name, '[^a-zA-Z0-9\s]', '', 'g'));
@@ -145,36 +147,34 @@ BEGIN
   END IF;
 
   -- Insert n-grams into place_ngrams table
-  -- Using ON CONFLICT to handle duplicate entries gracefully
-  FOREACH ngram IN ARRAY all_ngrams LOOP
+  -- Using INSERT to populate all required columns
+  FOR i IN 1..array_length(all_ngrams, 1) LOOP
+    ngram := all_ngrams[i];
+
+    -- Calculate position (0 for prefix matches)
+    ngram_pos := position(ngram IN normalized_name) - 1;
+    IF ngram_pos < 0 THEN
+      ngram_pos := 0;
+    END IF;
+
     BEGIN
-      INSERT INTO place_ngrams (place_id, ngram)
-      VALUES (p_place_id, ngram)
-      ON CONFLICT (place_id, ngram) DO NOTHING;
+      INSERT INTO place_ngrams (ngram, place_id, place_name, rank, ngram_length, position)
+      VALUES (
+        ngram,
+        p_place_id,
+        p_place_name,
+        30,  -- Default rank, can be updated based on place importance
+        length(ngram),
+        ngram_pos
+      )
+      ON CONFLICT DO NOTHING;
 
       ngram_count := ngram_count + 1;
     EXCEPTION
       WHEN undefined_table THEN
-        -- If table doesn't exist, create it on the fly
-        -- This is a fallback mechanism
-        EXECUTE 'CREATE TABLE IF NOT EXISTS place_ngrams (
-          place_id BIGINT NOT NULL,
-          ngram TEXT NOT NULL,
-          PRIMARY KEY (place_id, ngram)
-        )';
-
-        -- Create index for efficient searching
-        EXECUTE 'CREATE INDEX IF NOT EXISTS idx_place_ngrams_ngram
-                 ON place_ngrams USING btree (ngram)';
-        EXECUTE 'CREATE INDEX IF NOT EXISTS idx_place_ngrams_place_id
-                 ON place_ngrams USING btree (place_id)';
-
-        -- Retry the insert
-        INSERT INTO place_ngrams (place_id, ngram)
-        VALUES (p_place_id, ngram)
-        ON CONFLICT (place_id, ngram) DO NOTHING;
-
-        ngram_count := ngram_count + 1;
+        -- If table doesn't exist, log warning and skip
+        RAISE NOTICE 'place_ngrams table does not exist. N-gram indexing disabled.';
+        RETURN 0;
     END;
   END LOOP;
 
