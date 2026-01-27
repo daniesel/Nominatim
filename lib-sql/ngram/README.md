@@ -40,14 +40,29 @@ CREATE TABLE place_ngrams (
 
 ## Installation
 
-### 1. Create Schema and Functions
+Choose the appropriate installation guide for your setup:
 
-Run the SQL scripts to create the necessary tables and functions:
+### 🆕 **New Installation (Recommended)**
+See **[INSTALL_FROM_SCRATCH.md](INSTALL_FROM_SCRATCH.md)** for complete setup instructions:
+- Download OSM data for DRC
+- Install and configure Nominatim
+- Import data with n-gram support enabled
+- Automatic n-gram generation during import
+
+### 🔧 **Existing Installation**
+See **[QUICKSTART.md](QUICKSTART.md)** for quick setup:
+- Docker containers with existing data
+- Native Nominatim installations
+- Manual n-gram population steps
+
+### Quick Overview
+
+For existing installations, the basic steps are:
 
 ```bash
-# Copy SQL files to the container
-docker cp lib-sql/ngram/schema.sql letsride-nominatim:/tmp/
-docker cp lib-sql/ngram/functions.sql letsride-nominatim:/tmp/
+# 1. Create schema and functions
+psql -U nominatim -d nominatim -f lib-sql/ngram/schema.sql
+psql -U nominatim -d nominatim -f lib-sql/ngram/functions.sql
 
 # Execute the SQL scripts
 docker exec letsride-nominatim su postgres -c "psql nominatim -f /tmp/schema.sql"
