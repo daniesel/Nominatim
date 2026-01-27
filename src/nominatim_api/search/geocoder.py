@@ -215,6 +215,20 @@ class ForwardGeocoder:
         if self.params.is_impossible():
             return results
 
+        # Try n-gram search for short queries first
+        if self.params.use_ngram:
+            query_text = ' '.join(p.text for p in phrases)
+            if len(query_text) < 10 and query_text.strip():
+                log().section('Trying n-gram substring search')
+                from .db_searches import NgramSearch
+                ngram_search = NgramSearch(0.0, query_text)
+                results = await ngram_search.lookup(self.conn, self.params)
+                if results:
+                    await add_result_details(self.conn, results, self.params)
+                    log().result_dump('N-gram Results', ((r.accuracy, r) for r in results))
+                    return results
+                log().var_dump('N-gram search', 'No results, falling back to token search')
+
         query, searches = await self.build_searches(phrases)
 
         if searches:

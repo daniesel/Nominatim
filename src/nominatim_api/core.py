@@ -708,6 +708,10 @@ class NominatimAPI:
               categories (list[tuple]): Restrict search to places of the given
                 categories. The category is the main OSM tag assigned to each
                 place. An empty list (the default) disables this filter.
+              use_ngram (bool): Enable n-gram substring matching for short queries.
+                When enabled, queries less than 10 characters will first try
+                n-gram matching before falling back to token-based search.
+                (Default: True)
               geometry_output (enum): Add the full geometry of the place to the result.
                 Multiple formats may be selected. Note that geometries can become
                 quite large. (Default: none)

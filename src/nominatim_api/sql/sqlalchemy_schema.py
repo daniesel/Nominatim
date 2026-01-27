@@ -136,3 +136,8 @@ class SearchTables:
             sa.Column('type', sa.Text),
             sa.Column('location', Geometry, nullable=False),
             sa.Column('extratags', KeyValueStore))
+
+        self.place_ngrams = sa.Table(
+            'place_ngrams', meta,
+            sa.Column('place_id', sa.BigInteger, nullable=False),
+            sa.Column('ngram', sa.Text, nullable=False))
