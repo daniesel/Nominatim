@@ -13,7 +13,8 @@ DROP TABLE IF EXISTS place_ngrams CASCADE;
 CREATE TABLE place_ngrams (
   place_id BIGINT NOT NULL,
   ngram TEXT NOT NULL,
-  name_key TEXT NOT NULL  -- which name variant this ngram comes from (e.g., 'name', 'name:en')
+  name_key TEXT NOT NULL,  -- which name variant this ngram comes from (e.g., 'name', 'name:en')
+  PRIMARY KEY (place_id, ngram, name_key)  -- Prevent duplicate n-grams for same place
 );
 
 -- Index for searching by ngram

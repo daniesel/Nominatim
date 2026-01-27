@@ -720,8 +720,8 @@ class ICUNameAnalyzer(AbstractAnalyzer):
         """
         assert self.conn is not None
 
-        # Get the place_id from PlaceInfo
-        place_id = getattr(place, 'place_id', None)
+        # Get the place_id from PlaceInfo internal dict
+        place_id = place._info.get('place_id')
         if place_id is None:
             # Place hasn't been assigned an ID yet, skip n-gram generation
             return
@@ -740,8 +740,8 @@ class ICUNameAnalyzer(AbstractAnalyzer):
                             )
                     except Exception as e:
                         # Log but don't fail the indexing process
-                        LOG.debug("Failed to populate n-grams for place %s: %s",
-                                 place_id, e)
+                        LOG.warning("Failed to populate n-grams for place %s: %s",
+                                   place_id, e)
                 # Only process the first valid name
                 break
 

@@ -571,10 +571,11 @@ class SearchDetails(LookupDetails):
         An empty list (the default) will disable this filter.
     """
 
-    use_ngram: bool = True
+    use_ngram: bool = False
     """ Enable n-gram substring matching for short queries (< 10 characters).
         When enabled, short queries will first try n-gram matching before
         falling back to token-based search.
+        Default is False for backward compatibility. Set to True to enable.
     """
 
     viewbox_x2: Optional[Bbox] = None

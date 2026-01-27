@@ -75,9 +75,10 @@ class NgramSearch(base.AbstractSearch):
         if details.geometry_output:
             sql = base.add_geometry_columns(sql, t.c.geometry, details)
 
-        # Calculate penalty based on match count
+        # Calculate penalty based on match count (defensive check for division by zero)
         penalty: SaExpression = sa.literal(self.penalty)
-        penalty -= (ngram_matches.c.match_count / sa.literal(float(len(query_ngrams)))) * 0.5
+        if len(query_ngrams) > 0:
+            penalty -= (ngram_matches.c.match_count / sa.literal(float(len(query_ngrams)))) * 0.5
 
         # Apply filters
         sql = sql.where(t.c.linked_place_id == None)\
