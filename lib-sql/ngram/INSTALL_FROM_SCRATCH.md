@@ -28,19 +28,16 @@ This guide provides step-by-step instructions to set up Nominatim with N-gram su
 sudo apt-get update && sudo apt-get upgrade -y
 
 # Install PostgreSQL and PostGIS
-sudo apt-get install -y postgresql-14 postgresql-14-postgis-3 \
-    postgresql-contrib-14 postgresql-server-dev-14
+sudo apt-get install -y postgresql-16 postgresql-16-postgis-3 \
+    postgresql-contrib-16 postgresql-server-dev-16
 
-# Install build dependencies
+# Install Python and dependencies
 sudo apt-get install -y \
-    build-essential cmake g++ libboost-dev libboost-system-dev \
-    libboost-filesystem-dev libexpat1-dev zlib1g-dev \
-    libbz2-dev libpq-dev libproj-dev \
-    python3-pip python3-psycopg2 python3-dotenv \
-    git wget curl
+    python3 python3-pip python3-venv python3-dev \
+    libpq-dev git wget curl
 
-# Install Python packages
-pip3 install psycopg[binary] python-dotenv
+# Install osm2pgsql (required for imports)
+sudo apt-get install -y osm2pgsql
 ```
 
 ---
@@ -99,20 +96,71 @@ git checkout feature/ngram-substring-search
 # git checkout feature/ngram-substring-search
 ```
 
-### Build Nominatim
+### Install Nominatim from Source
+
+There are two ways to run Nominatim from source:
+
+#### Option A: Install from Source Tree (Recommended for Production)
+
+This builds and installs Nominatim from your local source code:
 
 ```bash
-# Create build directory
-mkdir build
-cd build
+cd /opt/nominatim
 
-# Configure
-cmake ..
+# Create and activate a Python virtual environment
+python3 -m venv nominatim-venv
+source nominatim-venv/bin/activate
 
-# Build (use -j4 for 4 cores, adjust based on your CPU)
-make -j4
+# Install system dependencies for PyICU
+sudo apt-get install -y pkg-config libicu-dev
 
-# This will take 10-20 minutes depending on your system
+# IMPORTANT: Download country grid data BEFORE pip install (required for build)
+wget -O data/country_osm_grid.sql.gz https://nominatim.org/data/country_grid.sql.gz
+
+# Install Nominatim packages from local source
+pip install packaging/nominatim-db packaging/nominatim-api
+
+# Install web server dependencies
+pip install uvicorn falcon
+
+
+```
+
+After installation, run Nominatim with the `nominatim` command.
+
+#### Option B: Run Directly from Source (Recommended for Development)
+
+This runs Nominatim directly from the source tree without installation.
+Changes to source files are immediately reflected without reinstalling.
+
+```bash
+cd /opt/nominatim
+
+# Create and activate a Python virtual environment
+python3 -m venv nominatim-venv
+source nominatim-venv/bin/activate
+
+# Install system dependencies for PyICU
+sudo apt-get install -y pkg-config libicu-dev
+
+# Install all required Python dependencies
+pip install \
+    psutil 'psycopg[binary]' PyICU SQLAlchemy \
+    python-dotenv jinja2 pyYAML \
+    uvicorn falcon starlette mwparserfromhell
+
+# Download country grid data (required for imports)
+wget -O data/country_osm_grid.sql.gz https://nominatim.org/data/country_grid.sql.gz
+```
+
+With this setup, use `./nominatim-cli.py` instead of `nominatim`:
+
+```bash
+# Example: check version
+./nominatim-cli.py --version
+
+# Example: import data
+./nominatim-cli.py import --osm-file ~/nominatim-data/congo-democratic-republic-latest.osm.pbf
 ```
 
 ---
@@ -123,7 +171,7 @@ make -j4
 
 ```bash
 # Edit PostgreSQL configuration for better performance
-sudo nano /etc/postgresql/14/main/postgresql.conf
+sudo nano /etc/postgresql/16/main/postgresql.conf
 ```
 
 Add/modify these settings:
@@ -156,7 +204,7 @@ sudo systemctl restart postgresql
 sudo -u postgres psql
 
 # In psql, run:
-CREATE USER nominatim SUPERUSER PASSWORD 'your_secure_password_here';
+CREATE USER nominatim SUPERUSER PASSWORD 'nZ1-qsNv2lBaYh2BJ7Se';
 CREATE DATABASE nominatim OWNER nominatim;
 \c nominatim
 CREATE EXTENSION postgis;
@@ -177,13 +225,10 @@ Add configuration:
 
 ```bash
 # Database connection
-NOMINATIM_DATABASE_DSN="pgsql:dbname=nominatim;user=nominatim;password=your_secure_password_here"
+NOMINATIM_DATABASE_DSN="pgsql:dbname=nominatim;user=nominatim;password=nZ1-qsNv2lBaYh2BJ7Se"
 
 # Number of threads for import (adjust to your CPU cores)
 NOMINATIM_THREADS=4
-
-# Enable N-gram search
-NOMINATIM_ENABLE_NGRAM_SEARCH=true
 ```
 
 ### 4. Enable N-gram in ICU Tokenizer Config
@@ -192,20 +237,22 @@ NOMINATIM_ENABLE_NGRAM_SEARCH=true
 nano settings/icu_tokenizer.yaml
 ```
 
-Ensure this section exists (should already be added by the branch):
+Add this setting at the top of the file (before `query-preprocessing:`):
 
 ```yaml
-# N-gram substring search configuration
-ngram_search:
-  # Enable n-gram generation during indexing
-  # This allows substring matching: searching "nsh" will find "Kinshasa"
-  enable: true
+# N-gram search configuration
+# Enable n-gram indexing for substring/fuzzy search
+# When enabled, n-grams are generated and stored during place indexing
+# Default: false (disabled for backwards compatibility)
+enable_ngram_search: true
 
-  # Minimum n-gram size (default: 3 = trigrams)
-  min_size: 3
+query-preprocessing:
+  # ... rest of the file
+```
 
-  # Maximum n-gram size (default: 7)
-  max_size: 7
+This setting enables n-gram generation during the OSM import process. To use n-gram search in API requests, add `use_ngram=1`:
+```bash
+curl "http://localhost:8080/search?q=kinsh&format=json&use_ngram=1"
 ```
 
 ---
@@ -216,9 +263,11 @@ ngram_search:
 
 ```bash
 cd /opt/nominatim
+source nominatim-venv/bin/activate
 
 # Import DRC data with n-gram support
-./build/nominatim import \
+# Use 'nominatim' if installed (Option A), or './nominatim-cli.py' if running from source (Option B)
+nominatim import \
     --osm-file ~/nominatim-data/congo-democratic-republic-latest.osm.pbf \
     --threads 4
 
@@ -237,7 +286,7 @@ The import process will:
 After import completes, re-enable fsync:
 
 ```bash
-sudo nano /etc/postgresql/14/main/postgresql.conf
+sudo nano /etc/postgresql/16/main/postgresql.conf
 ```
 
 Change back:
@@ -285,7 +334,7 @@ cp utils/populate_ngrams.py /tmp/
 
 # Run population script
 python3 /tmp/populate_ngrams.py \
-    --dsn "host=localhost port=5432 dbname=nominatim user=nominatim password=your_secure_password_here" \
+    --dsn "host=localhost port=5432 dbname=nominatim user=nominatim password=nZ1-qsNv2lBaYh2BJ7Se" \
     --batch-size 1000 \
     --verbose
 
@@ -353,9 +402,15 @@ SELECT * FROM search_places_by_substring('nsha', 10);   -- Should find "Kinshasa
 
 ```bash
 cd /opt/nominatim
+source nominatim-venv/bin/activate
 
 # Start the API server
-./build/nominatim serve --server 0.0.0.0:8080
+# Use 'nominatim' if installed (Option A), or './nominatim-cli.py' if running from source (Option B)
+
+cd ~/projects/Nominatim/settings   
+echo "NOMINATIM_DATABASE_DSN=pgsql:dbname=nominatim" > ~/projects/Nominatim/settings/.env 
+
+nominatim serve --server 0.0.0.0:8090
 
 # Server should start on http://localhost:8080
 ```
@@ -505,9 +560,9 @@ TOTAL                  ~3.9 GB      Complete installation
 
 ```bash
 # Check configuration
-cat settings/icu_tokenizer.yaml | grep -A5 "ngram_search"
+cat settings/icu_tokenizer.yaml | grep "enable_ngram_search"
 
-# Should show: enable: true
+# Should show: enable_ngram_search: true
 
 # If not, edit and re-import
 nano settings/icu_tokenizer.yaml
@@ -548,7 +603,7 @@ VACUUM ANALYZE place_ngrams;
 NOMINATIM_THREADS=2
 
 # Reduce PostgreSQL memory
-sudo nano /etc/postgresql/14/main/postgresql.conf
+sudo nano /etc/postgresql/16/main/postgresql.conf
 shared_buffers = 1GB
 maintenance_work_mem = 512MB
 ```
@@ -578,7 +633,8 @@ wget -O congo-democratic-republic-latest.osm.pbf \
 
 # Re-import (this will regenerate n-grams automatically)
 cd /opt/nominatim
-./build/nominatim import \
+source nominatim-venv/bin/activate
+nominatim import \
     --osm-file ~/nominatim-data/congo-democratic-republic-latest.osm.pbf \
     --threads 4
 ```

@@ -88,11 +88,11 @@ class NgramSearch(base.AbstractSearch):
             sql = sql.where(base.exclude_places(t))
 
         if details.min_rank > 0:
-            sql = sql.where(sa.or_(t.c.address_rank >= MIN_RANK_PARAM,
-                                   t.c.search_rank >= MIN_RANK_PARAM))
+            sql = sql.where(sa.or_(t.c.rank_address >= MIN_RANK_PARAM,
+                                   t.c.rank_search >= MIN_RANK_PARAM))
         if details.max_rank < 30:
-            sql = sql.where(sa.or_(t.c.address_rank <= MAX_RANK_PARAM,
-                                   t.c.search_rank <= MAX_RANK_PARAM))
+            sql = sql.where(sa.or_(t.c.rank_address <= MAX_RANK_PARAM,
+                                   t.c.rank_search <= MAX_RANK_PARAM))
 
         if details.layers is not None:
             sql = sql.where(base.filter_by_layer(t, details.layers))
@@ -108,7 +108,7 @@ class NgramSearch(base.AbstractSearch):
         else:
             importance_expr = sa.case(
                 (t.c.importance > 0, t.c.importance),
-                else_=0.40001-(sa.cast(t.c.search_rank, sa.Float())/75)
+                else_=0.40001-(sa.cast(t.c.rank_search, sa.Float())/75)
             )
             sql = sql.add_columns(importance_expr.label('importance'))
             sql = sql.order_by(penalty - importance_expr)

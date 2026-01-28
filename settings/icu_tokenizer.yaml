@@ -2,7 +2,7 @@
 # Enable n-gram indexing for substring/fuzzy search
 # When enabled, n-grams are generated and stored during place indexing
 # Default: false (disabled for backwards compatibility)
-enable_ngram_search: false
+enable_ngram_search: true
 
 query-preprocessing:
     - step: split_japanese_phrases
